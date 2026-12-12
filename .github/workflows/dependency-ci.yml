@@ -1,0 +1,22 @@
+name: Dependency CI
+
+# Build gate for Dependabot PRs (added with dependency automation).
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dotnet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+              8.0.x
+      - run: dotnet restore loxone-link-test.sln
+      - run: dotnet build loxone-link-test.sln --no-restore -c Release
+      - run: dotnet test loxone-link-test.sln --no-build -c Release

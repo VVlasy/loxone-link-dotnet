@@ -1,0 +1,35 @@
+# Dependency updates. Minor/patch updates are grouped per ecosystem and
+# merged automatically by .github/workflows/dependabot-automerge.yml once CI
+# passes (where that workflow exists). Major updates come as one grouped PR
+# per ecosystem and always wait for a human.
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directories:
+      - "/loxone-link-dotnet"
+      - "/loxone-link-test"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+      timezone: Europe/Prague
+    open-pull-requests-limit: 5
+    groups:
+      nuget-minor-patch:
+        update-types: [minor, patch]
+      nuget-major:
+        update-types: [major]
+  - package-ecosystem: github-actions
+    directories:
+      - "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+      timezone: Europe/Prague
+    open-pull-requests-limit: 5
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]
+      actions-major:
+        update-types: [major]

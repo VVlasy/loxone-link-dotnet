@@ -1,0 +1,68 @@
+name: Dependabot auto-merge
+
+# Squash-merges a Dependabot PR once every gate workflow below succeeded on its
+# head commit. Grouped major updates (branch name contains "-major") and single
+# PRs that jump a major version are left open for review.
+# Note: a merge made with GITHUB_TOKEN does not start push-triggered workflows,
+# so merging does not deploy anything by itself.
+
+on:
+  workflow_run:
+    workflows: ["Dependency CI"]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: dependabot-automerge
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Find the PR and check every gate
+        id: check
+        run: |
+          set -euo pipefail
+          pr=$(gh api "repos/$REPO/commits/$SHA/pulls" \
+            --jq '[.[] | select(.state=="open" and .user.login=="dependabot[bot]")][0].number // empty')
+          if [ -z "$pr" ]; then echo "No open Dependabot PR for $SHA"; exit 0; fi
+          ref=$(gh api "repos/$REPO/pulls/$pr" --jq .head.ref)
+          title=$(gh api "repos/$REPO/pulls/$pr" --jq .title)
+          base=$(gh api "repos/$REPO/pulls/$pr" --jq .base.ref)
+          case "$ref" in *-major*) echo "Grouped major update ($ref); leaving it for review."; exit 0 ;; esac
+          from=$(sed -nE 's/.* from v?([0-9]+)[.0-9a-zA-Z_-]* to v?([0-9]+).*/\1/p' <<<"$title")
+          to=$(sed -nE 's/.* from v?([0-9]+)[.0-9a-zA-Z_-]* to v?([0-9]+).*/\2/p' <<<"$title")
+          if [ -n "$from" ] && [ -n "$to" ] && [ "$from" != "$to" ]; then
+            echo "Major jump in '$title'; leaving it for review."; exit 0
+          fi
+          for wf in "Dependency CI"; do
+            c=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&event=pull_request&per_page=50" \
+              --jq "[.workflow_runs[] | select(.name==\"$wf\")] | sort_by(.created_at) | last | .conclusion // \"missing\"")
+            echo "$wf: $c"
+            if [ "$c" != "success" ]; then echo "Waiting for $wf."; exit 0; fi
+          done
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+
+      - name: Merge
+        if: steps.check.outputs.pr != ''
+        env:
+          BASE: ${{ steps.check.outputs.base }}
+        run: |
+          set -euo pipefail
+          gh api -X PUT "repos/$REPO/pulls/${{ steps.check.outputs.pr }}/merge" \
+            -f merge_method=squash -f sha="$SHA"
+
